@@ -10,6 +10,12 @@ router.post("/single", qaController.processSingleQuestion.bind(qaController));
 // Concise answer for individual questions (4-10 lines)
 router.post("/concise", qaController.processConciseAnswer.bind(qaController));
 
+// Batch concise answers for multiple questions
+router.post(
+  "/batch-concise",
+  qaController.processBatchConciseAnswers.bind(qaController)
+);
+
 // Batch question processing (multiple questions)
 router.post("/batch", qaController.processBatchQuestions.bind(qaController));
 

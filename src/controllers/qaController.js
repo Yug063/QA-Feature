@@ -153,6 +153,145 @@ class QAController {
     }
   }
 
+  // Batch concise answers for multiple questions
+  async processBatchConciseAnswers(req, res) {
+    try {
+      const { questions } = req.body;
+
+      if (!questions || !Array.isArray(questions)) {
+        return res.status(400).json({
+          error: "Questions array is required",
+        });
+      }
+
+      if (questions.length === 0) {
+        return res.status(400).json({
+          error: "Questions array cannot be empty",
+        });
+      }
+
+      if (questions.length > 50) {
+        return res.status(400).json({
+          error: "Maximum 50 questions allowed per batch",
+        });
+      }
+
+      const batchStartTime = Date.now();
+      const results = [];
+
+      // Process all questions in parallel for efficiency
+      const questionPromises = questions.map(async (questionObj, index) => {
+        const { id, text } = questionObj;
+
+        if (!text || typeof text !== "string") {
+          return {
+            id,
+            question: text,
+            answer: "AI couldn't respond to this question.",
+            status: "failed",
+            error: "Invalid question format",
+          };
+        }
+
+        if (text.length > 500) {
+          return {
+            id,
+            question: text,
+            answer: "AI couldn't respond to this question.",
+            status: "failed",
+            error: "Question must be less than 500 characters",
+          };
+        }
+
+        try {
+          const startTime = Date.now();
+          const answer = await this.apiService.processConciseQuestion(text);
+          const processingTime = Date.now() - startTime;
+
+          const apiUsed = "gemini"; // Default
+
+          // Save to database
+          const qaRecord = new QAModel({
+            question: text,
+            answer,
+            apiUsed,
+            processingTime,
+            status: "completed",
+            answerType: "concise",
+          });
+
+          await qaRecord.save();
+
+          return {
+            id,
+            question: text,
+            answer,
+            apiUsed,
+            processingTime,
+            status: "completed",
+            dbId: qaRecord._id,
+          };
+        } catch (error) {
+          console.error(
+            `Batch concise processing error for question ${index}:`,
+            error
+          );
+
+          // Save failed record
+          const qaRecord = new QAModel({
+            question: text,
+            answer: "AI couldn't respond to this question.",
+            apiUsed: "unknown",
+            processingTime: 0,
+            status: "failed",
+            error: error.message,
+            answerType: "concise",
+          });
+
+          await qaRecord.save();
+
+          return {
+            id,
+            question: text,
+            answer: "AI couldn't respond to this question.",
+            status: "failed",
+            error: error.message,
+            dbId: qaRecord._id,
+          };
+        }
+      });
+
+      // Wait for all questions to be processed
+      const questionResults = await Promise.all(questionPromises);
+      results.push(...questionResults);
+
+      const totalProcessingTime = Date.now() - batchStartTime;
+
+      const successfulCount = results.filter(
+        (r) => r.status === "completed"
+      ).length;
+      const failedCount = results.filter((r) => r.status === "failed").length;
+
+      res.status(200).json({
+        success: true,
+        data: {
+          results,
+          totalQuestions: questions.length,
+          successfulQuestions: successfulCount,
+          failedQuestions: failedCount,
+          totalProcessingTime,
+        },
+        message: "Batch concise answers generated successfully",
+      });
+    } catch (error) {
+      console.error("Batch concise processing error:", error);
+      res.status(500).json({
+        error: "Failed to process batch concise answers",
+        message: error.message,
+      });
+    }
+  }
+
   // Batch question processing
   async processBatchQuestions(req, res) {
     try {
